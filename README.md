@@ -1,2 +1,54 @@
-# NLP-BUS-Flipper-Analyzer
-Passive 3.3 V NLP-BUS protocol analyzer for Flipper Zero: packet statistics, live pulse traces and RTC monitoring.
+# NLP-BUS Analyzer for Flipper Zero
+
+**Version 1.5 | Created by Georgios Kourtidis**
+
+A passive GPIO monitor for the open-source [NLP-BUS](https://github.com/DolceVii/From-Prompt-to-Silicon) microcontroller network. It receives 3.3 V digital signals, decodes NLP-BUS frames, checks CRC, displays digital pulse traces and reads synchronized time and temperature broadcast by the network RTC. It does not transmit on the bus.
+
+## Real device screenshots
+
+| Received frames | Digital pulses | Network RTC |
+| :---: | :---: | :---: |
+| ![RX at 48 kbit/s](screenshots/rx_48k.png) | ![Digital pulses at 48 kbit/s](screenshots/pulses_48k.png) | ![Network RTC](screenshots/rtc_48k.png) |
+
+These are unmodified qFlipper screenshots from the actual prototype, captured on 31 December 2026. The receiver is set to 48 kbit/s. The statistics screen shows the observed bus identifiers and CRC checks, not a census of all network nodes.
+
+## Wiring
+
+| NLP-BUS | Flipper Zero |
+| --- | --- |
+| 3.3 V shared data line (D8 on the AVR prototype) | GPIO pin 2, PA7 |
+| GND | GND |
+
+Connect only to a compatible 3.3 V digital bus that you own or are authorized to observe. Do not connect any power pin. The app uses PA7 as an input without an internal pull-up and does not drive the bus. This is a digital trace, not an analog oscilloscope.
+
+## Features
+
+- Passive hardware input capture on TIM17 CH1/PA7 with circular DMA.
+- CRC-16/CCITT-FALSE frame validation and optional local SD-card logging.
+- Manual receive rates of 12, 24, 36 and 48 kbit/s, plus automatic detection. Operation at 12 and 48 kbit/s was verified on the prototype; 24 and 36 kbit/s are options, not independently validated.
+- Network RTC time, date and temperature from NLP-BUS synchronization frames.
+- Live digital pulse display.
+
+Use Left or Right to select the receive rate, Up to toggle automatic detection, Down to cycle through views, OK to reset counters or hold the display, and Back to exit. If the bus is running at 48 kbit/s, select the same receive rate.
+
+## Build and installation
+
+The release candidate was successfully compiled using official uFBT 0.2.6 and SDK Release 1.5.1 (target f7, API 88.2).
+
+1. Install [uFBT](https://github.com/flipperdevices/flipperzero-ufbt) following its official documentation.
+2. Run `ufbt` in the repository root.
+3. Copy the resulting FAP to `/ext/apps/GPIO/` using qFlipper. The [prebuilt FAP](dist/nlp_bus_analyzer.fap?raw=true) is provided for compatible firmware.
+
+Open Apps, GPIO, NLP-BUS Analyzer on your Flipper Zero.
+
+The application is prepared for the Flipper Apps Catalog; it has not yet been accepted or listed there.
+
+## Documentation and license
+
+- [Catalog description](catalog-description.md)
+- [Changelog](docs/changelog.md)
+- [Main NLP-BUS project and research evidence](https://github.com/DolceVii/From-Prompt-to-Silicon)
+- [Flipper Zero GPIO documentation](https://docs.flipper.net/zero/gpio-and-modules)
+- [MIT License](LICENSE)
+
+Copyright (c) 2026 Georgios Kourtidis.
