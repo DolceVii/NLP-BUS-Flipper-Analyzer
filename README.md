@@ -55,7 +55,7 @@ Copyright (c) 2026 Georgios Kourtidis.
 
 ## Sources and attribution
 
-The original Analyzer source and its associated documentation retain the MIT license. The separate device firmware and uFBT use the [Flipper Devices GPL-3.0 license](https://github.com/flipperdevices/flipperzero-firmware/blob/1.5.1/LICENSE). STM32WB HAL/LL headers use the [BSD-3-Clause license](licenses/STM32WB-LICENSE.txt). Those terms remain applicable to third-party portions of the compiled application. Screenshots identify the real experimental setup, with no additional media license granted here.
+The original Analyzer source and its associated documentation retain the MIT license. The separate device firmware and uFBT use the [Flipper Devices GPL-3.0 license](https://github.com/flipperdevices/flipperzero-firmware/blob/1.5.1/LICENSE). STM32WB HAL/LL headers use the [BSD-3-Clause license](licenses/STM32WB-LICENSE.txt). Those terms remain applicable to third-party portions of the compiled application. The original screenshot and experimental image material created by Georgios Kourtidis is available under [CC BY 4.0](licenses/CC-BY-4.0.txt). Third-party interface elements, trademarks and other third-party rights are excluded. Reuse requires appropriate attribution, a link to the license and an indication of changes.
 
 - Flipper Devices, [FAP application format](https://developer.flipper.net/flipperzero/doxygen/apps_on_sd_card.html) and [uFBT build tool](https://github.com/flipperdevices/flipperzero-ufbt).
 - STMicroelectronics, [RM0434 STM32WB reference manual](https://www.st.com/resource/en/reference_manual/rm0434-stm32wb-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf) and [STM32WB HAL/LL drivers](https://github.com/STMicroelectronics/stm32wbxx-hal-driver).
