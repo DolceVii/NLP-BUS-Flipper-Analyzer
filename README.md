@@ -1,6 +1,6 @@
 # NLP-BUS Analyzer for Flipper Zero
 
-**Version 1.6 | Created by Georgios Kourtidis**
+**Version 1.7 | Created by Georgios Kourtidis**
 
 A passive GPIO monitor for the open-source [NLP-BUS](https://github.com/DolceVii/From-Prompt-to-Silicon) microcontroller network. It receives 3.3 V digital signals, decodes NLP-BUS frames, checks CRC, displays digital pulse traces and reads synchronized time and temperature broadcast by the network RTC. It does not transmit on the bus.
 
@@ -25,19 +25,19 @@ Connect only to a compatible 3.3 V digital bus that you own or are authorized to
 
 - Passive hardware input capture on TIM17 CH1/PA7 with circular DMA.
 - CRC-16/CCITT-FALSE frame validation and local SD-card logging while the receiver is active.
-- Manual receive rates of 12, 24, 36 and 48 kbit/s, plus automatic detection. Operation at 12 and 48 kbit/s was verified on the prototype; 24 and 36 kbit/s are options, not independently validated.
+- Manual receive rates of 12, 24, 36 and 48 kbit/s, plus automatic detection. Earlier Analyzer versions were physically validated at 12 and 48 kbit/s on the prototype; 24 and 36 kbit/s are options, not independently validated. V1.7 adds automatic page rotation, with a native C regression test in tests/test_page_rotation.c.
 - Network RTC time, date and temperature from NLP-BUS synchronization frames.
 - Live digital pulse display.
 - A dedicated diagnostics view separates stop-bit, DMA, parity, stall, SD drop and SD operation errors.
 - Automatic receive-rate detection begins at 48 kbit/s. The screen backlight stays on while the Analyzer is open and returns to the device setting on exit.
 
-Press OK to start passive reception. Use Left or Right to choose a manual receive rate, Up to toggle automatic detection, and Down to cycle through the RTC, received frames, pulses and diagnostics screens. Press OK again to reset receive and capture counters; Back saves the log and exits.
+Press OK to start passive reception. Use Left or Right to choose a manual receive rate, Up to toggle automatic detection, and Down to advance immediately through RTC, received frames, pulses and diagnostics. The four pages rotate every 8 seconds by default while reception is active. Hold Down to pause or resume page rotation without changing the receive rate, resetting capture or interrupting logging. Press OK again to reset receive and capture counters; Back saves the log and exits.
 
-The frame and byte counters describe the current receive-rate interval. Stop counts rejected stop-bit samples at the selected receive rate, cumulatively across rate changes until an explicit reset. Automatic scanning and reacquisition can increase this count even when traffic is valid at another rate. It does not measure confirmed bus framing failures or application delivery losses. DMA, parity and stall counters describe capture continuity. The SD counters describe the entire open log session. SD drop combines records rejected by the queue and records abandoned after a storage failure; SD errors counts failed storage operations. A completed write is not a guarantee of persistence if synchronization fails. The application stops adding rows to a log after an incomplete write or failed periodic synchronization.
+The frame and byte counters describe the current receive-rate interval. Stop counts rejected low stop-bit samples at the selected receive rate and may rise during wrong-rate scans or stale-lock reacquisition. It does not measure confirmed physical framing errors or application losses. DMA, parity and stall counters track capture continuity. All remain cumulative across rate changes until an explicit reset. The SD counters describe the entire open log session. SD drop combines records rejected by the queue and records abandoned after a storage failure; SD errors counts failed storage operations. A completed write is not a guarantee of persistence if synchronization fails. The application stops adding rows to a log after an incomplete write or failed periodic synchronization.
 
 ## Build and installation
 
-Version 1.6 is built using official uFBT 0.2.6 and SDK Release 1.5.1 (target f7, API 88.2). The manifest selects the C source explicitly, excluding metadata such as `CITATION.cff` from the linker.
+Version 1.7 is built using official uFBT 0.2.6 and SDK Release 1.5.1 (target f7, API 88.2). The manifest selects the C source explicitly, excluding metadata such as `CITATION.cff` from the linker.
 
 1. Install [uFBT](https://github.com/flipperdevices/flipperzero-ufbt) following its official documentation.
 2. Run `ufbt` in the repository root.
@@ -63,4 +63,4 @@ The original Analyzer source and its associated documentation retain the MIT lic
 
 - Flipper Devices, [FAP application format](https://developer.flipper.net/flipperzero/doxygen/apps_on_sd_card.html) and [uFBT build tool](https://github.com/flipperdevices/flipperzero-ufbt).
 - STMicroelectronics, [RM0434 STM32WB reference manual](https://www.st.com/resource/en/reference_manual/rm0434-stm32wb-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf) and [STM32WB HAL/LL drivers](https://github.com/STMicroelectronics/stm32wbxx-hal-driver).
-- Georgios Kourtidis, *NLP-BUS Analyzer*, version 1.6. [Citation metadata](CITATION.cff), [main project bibliography](https://github.com/DolceVii/From-Prompt-to-Silicon/blob/main/docs/BIBLIOGRAPHY_EN.md) and [experimental evidence](https://github.com/DolceVii/From-Prompt-to-Silicon/blob/main/docs/EVIDENCE_INDEX.md). Cite the exact Git revision when referring to measurements or code.
+- Georgios Kourtidis, *NLP-BUS Analyzer*, version 1.7. [Citation metadata](CITATION.cff), [main project bibliography](https://github.com/DolceVii/From-Prompt-to-Silicon/blob/main/docs/BIBLIOGRAPHY_EN.md) and [experimental evidence](https://github.com/DolceVii/From-Prompt-to-Silicon/blob/main/docs/EVIDENCE_INDEX.md). Cite the exact Git revision when referring to measurements or code.

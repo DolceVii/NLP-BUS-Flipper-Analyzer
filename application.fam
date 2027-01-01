@@ -7,7 +7,7 @@ App(
     sources=["nlp_bus_analyzer.c"],
     stack_size=4096,
     fap_category="GPIO",
-    fap_version="1.6",
+    fap_version="1.7",
     fap_author="Georgios Kourtidis",
     fap_icon="icon.png",
     fap_description="Passive 3.3V NLP-BUS receiver on PA7, no transmission",

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "page_rotation.h"
 
 #define RING_N 4096u
 #define MASK (RING_N-1u)
@@ -36,7 +37,7 @@ typedef struct {
     uint32_t capture_poll_at;
     uint8_t capture_level;
     bool capture_on,capture_failed,parity_pending;
-    bool exit,reset,change; volatile bool saving,stats_failed; volatile uint8_t page; bool armed,automatic,locked;
+    bool exit,reset,change; volatile bool saving,stats_failed; NlpPageRotation pages; bool armed,automatic,locked;
     FuriMessageQueue* input_queue;
     uint32_t bytes,valid,bad,stop_error,ids;
     uint32_t bit,rate,last_rx,at,frame_time,min_edge;
@@ -180,7 +181,7 @@ static void draw_rtc(Canvas* c,App* a){
         canvas_draw_str_aligned(c,64,54,AlignCenter,AlignBottom,"RTC TEMP: --.-- C");
     }
     canvas_draw_line(c,0,55,127,55);canvas_set_font(c,FontSecondary);
-    snprintf(b,sizeof(b),"RX %luk  ID:%lu   DOWN",(unsigned long)(a->rate/1000u),(unsigned long)a->ids);
+    snprintf(b,sizeof(b),"RX %luk ID:%lu PG:%s",(unsigned long)(a->rate/1000u),(unsigned long)a->ids,a->pages.automatic?"AUTO":"HOLD");
     canvas_draw_str(c,2,63,b);
 }
 static void feed(App* a,uint8_t b,uint32_t t){
@@ -256,7 +257,7 @@ static void draw_wave(Canvas* c,App* a){
     canvas_set_font(c,FontSecondary);
     if(!w.n){
         canvas_draw_str_aligned(c,64,33,AlignCenter,AlignBottom,a->capture_failed?"Capture unavailable":(a->armed?"Waiting for edges":"Press OK to start"));
-        canvas_draw_str(c,2,63,"DOWN: ERR   RX ONLY");return;
+        canvas_draw_str(c,2,63,a->pages.automatic?"PG:AUTO  DOWN next":"PG:HOLD  DOWN next");return;
     }
     const int x0=12,x1=126,yh=24,yl=43;
     canvas_draw_str(c,1,yh+3,"1");canvas_draw_str(c,1,yl+3,"0");
@@ -279,7 +280,7 @@ static void draw_wave(Canvas* c,App* a){
     snprintf(b,sizeof(b),"%luk  %luus  %u edges",(unsigned long)(w.rate/1000u),(unsigned long)us,w.n);
     canvas_draw_str(c,2,54,b);
     canvas_draw_line(c,0,55,127,55);
-    canvas_draw_str(c,2,63,furi_get_tick()-w.stamp<1000u?"LIVE   DOWN: ERR":"HOLD   DOWN: ERR");
+    snprintf(b,sizeof(b),"%s  PG:%s  DOWN",furi_get_tick()-w.stamp<1000u?"LIVE":"HOLD",a->pages.automatic?"AUTO":"HOLD");canvas_draw_str(c,2,63,b);
 }
 static void consume(App* a,Edge e){
     wave_edge(a,e);
@@ -332,31 +333,37 @@ static void draw_diagnostics(Canvas* c,App* a){
     snprintf(b,sizeof(b),"Parity:%lu Stall:%lu",(unsigned long)a->parity_errors,(unsigned long)a->stall_errors);canvas_draw_str(c,2,34,b);
     snprintf(b,sizeof(b),"SD drop:%lu",(unsigned long)(a->log_drop+a->log_abandon));canvas_draw_str(c,2,44,b);
     snprintf(b,sizeof(b),"SD errors:%lu",(unsigned long)a->log_error);canvas_draw_str(c,2,54,b);
-    canvas_draw_str(c,2,63,"DOWN next OK reset RX");
+    canvas_draw_str(c,2,63,a->pages.automatic?"PG:AUTO  DOWN next":"PG:HOLD  DOWN next");
 }
 static void draw(Canvas* c,void* ctx){
     App* a=ctx;char b[64];
     if(a->saving){canvas_clear(c);canvas_set_font(c,FontPrimary);canvas_draw_str_aligned(c,64,32,AlignCenter,AlignCenter,a->stats_failed?"Stats save failed":"Saving log...");return;}
-    if(a->page==0){draw_rtc(c,a);return;}
-    if(a->page==2){draw_wave(c,a);return;}
-    if(a->page==3){draw_diagnostics(c,a);return;}
+    if(a->pages.page==0){draw_rtc(c,a);return;}
+    if(a->pages.page==2){draw_wave(c,a);return;}
+    if(a->pages.page==3){draw_diagnostics(c,a);return;}
     canvas_clear(c);canvas_set_font(c,FontPrimary);canvas_draw_str(c,1,10,"NLP-BUS  /  RX ONLY");
     canvas_draw_line(c,0,13,127,13);canvas_set_font(c,FontSecondary);
     snprintf(b,sizeof(b),"%lu %s | IDs:%lu",(unsigned long)a->rate,a->automatic?(a->locked?"AUTO":"SCAN"):"MAN",(unsigned long)a->ids);canvas_draw_str(c,2,24,b);
     snprintf(b,sizeof(b),"CRC OK:%lu  ERR:%lu",(unsigned long)a->valid,(unsigned long)a->bad);canvas_draw_str(c,2,34,b);
     snprintf(b,sizeof(b),"Bytes:%lu  OP:%02X",(unsigned long)a->bytes,a->lastop);canvas_draw_str(c,2,44,b);
     snprintf(b,sizeof(b),"Drop:%lu  Log:%lu",(unsigned long)a->dropped,(unsigned long)a->logged);canvas_draw_str(c,2,54,b);
-    canvas_draw_str(c,2,63,a->capture_failed?"Capture unavailable":(a->armed ? "L/R rate UP auto DOWN" : "OK start (passive)   BACK"));
+    canvas_draw_str(c,2,63,a->capture_failed?"Capture unavailable":(a->armed ? (a->pages.automatic?"PG:AUTO  DOWN next":"PG:HOLD  DOWN next") : "OK start (passive)   BACK"));
 }
 static void input(InputEvent* e,void* ctx){
-    App* a=ctx;if(e->type!=InputTypeShort)return;
-    furi_message_queue_put(a->input_queue,&e->key,0);
+    App* a=ctx;
+    if(e->type!=InputTypeShort && !(e->type==InputTypeLong && e->key==InputKeyDown))return;
+    furi_message_queue_put(a->input_queue,e,0);
 }
 static void process_input(App* a){
-    InputKey key;
-    while(furi_message_queue_get(a->input_queue,&key,0)==FuriStatusOk){
+    InputEvent event;
+    while(furi_message_queue_get(a->input_queue,&event,0)==FuriStatusOk){
+        InputKey key=event.key;
+        if(event.type==InputTypeLong){
+            if(key==InputKeyDown)nlp_page_event(&a->pages,furi_get_tick(),NlpPageToggle);
+            continue;
+        }
         if(key==InputKeyBack)a->exit=true;
-        if(key==InputKeyDown)a->page=(a->page+1u)%4u;
+        if(key==InputKeyDown)nlp_page_event(&a->pages,furi_get_tick(),NlpPageNext);
         if(key==InputKeyOk)a->reset=true;
         if(key==InputKeyUp){a->automatic=!a->automatic;a->locked=false;a->change=true;}
         if(key==InputKeyLeft||key==InputKeyRight){
@@ -415,7 +422,7 @@ static bool save(App* a){
         if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
         n=snprintf(b,sizeof(b),"stop_error=%lu dropped=%lu ids=%lu logged=%lu log_drop=%lu log_abandon=%lu log_error=%lu\n",(unsigned long)a->stop_error,(unsigned long)a->dropped,(unsigned long)a->ids,(unsigned long)a->logged,(unsigned long)a->log_drop,(unsigned long)a->log_abandon,(unsigned long)a->log_error);if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
         RtcData r=rtc_snapshot(a);n=snprintf(b,sizeof(b),"rtc_pairs=%lu rtc_rejected=%lu rtc_sec2000=%lu rtc_ms=%u rtc_temp_q4=%d rtc_temp_valid=%u rtc_age_ms=%lu\n",(unsigned long)r.pairs,(unsigned long)r.rejected,(unsigned long)r.sec,r.ms,r.temp_q,r.temp_valid,(unsigned long)(furi_get_tick()-r.accepted));if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
-        n=snprintf(b,sizeof(b),"wave_count=%lu wave_overflow=%lu wave_bad=%lu wave_edges=%u wave_span_ticks=%lu page=%u\n",(unsigned long)a->wave_count,(unsigned long)a->wave_overflow,(unsigned long)a->wave_bad,a->wave_view.n,(unsigned long)a->wave_view.span,a->page);if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
+        n=snprintf(b,sizeof(b),"wave_count=%lu wave_overflow=%lu wave_bad=%lu wave_edges=%u wave_span_ticks=%lu page=%u\n",(unsigned long)a->wave_count,(unsigned long)a->wave_overflow,(unsigned long)a->wave_bad,a->wave_view.n,(unsigned long)a->wave_view.span,a->pages.page);if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
         n=snprintf(b,sizeof(b),"capture=TIM17_DMA dma_errors=%lu parity_errors=%lu stall_errors=%lu\n",(unsigned long)a->dma_errors,(unsigned long)a->parity_errors,(unsigned long)a->stall_errors);if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
         n=snprintf(b,sizeof(b),"log=%s\n",a->log_path);if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
         if(!storage_file_sync(f))ok=false;
@@ -426,7 +433,8 @@ static bool save(App* a){
 int32_t nlp_bus_analyzer_app(void* arg){
     UNUSED(arg); App* a=calloc(1,sizeof(App)); if(!a)return -1;
     a->selected=0;a->automatic=true;a->rate=rates[0];a->bit=ticks[0];a->rtc_lock=furi_mutex_alloc(FuriMutexTypeNormal);
-    stage("v1.6 hardware capture entry");
+    nlp_page_init(&a->pages,furi_get_tick());
+    stage("v1.7 hardware capture entry");
     Expansion* expansion=furi_record_open(RECORD_EXPANSION);
     expansion_disable(expansion);
     stage("expansion disabled");
@@ -437,7 +445,7 @@ int32_t nlp_bus_analyzer_app(void* arg){
     furi_hal_gpio_init(&gpio_ext_pa7,GpioModeInput,GpioPullNo,GpioSpeedLow);
     a->level=furi_hal_gpio_read(&gpio_ext_pa7);
     stage("input initialized");
-    a->input_queue=furi_message_queue_alloc(16,sizeof(InputKey));
+    a->input_queue=furi_message_queue_alloc(16,sizeof(InputEvent));
     Gui* g=furi_record_open(RECORD_GUI);ViewPort* vp=view_port_alloc();
     view_port_draw_callback_set(vp,draw,a);view_port_input_callback_set(vp,input,a);
     gui_add_view_port(g,vp,GuiLayerFullscreen);
@@ -456,6 +464,7 @@ int32_t nlp_bus_analyzer_app(void* arg){
                 a->reset=false;a->change=false;a->locked=false;reset_decoder(a,true);stage("arming hardware capture");
                 a->capture_failed=!capture_start(a);
                 a->armed=!a->capture_failed;
+                nlp_page_restart(&a->pages,furi_get_tick());
                 a->scan_at=a->last_good=furi_get_tick();a->scan_edges=a->edges;
                 if(!a->armed)stage("capture unavailable");
             }
@@ -474,7 +483,7 @@ int32_t nlp_bus_analyzer_app(void* arg){
                 a->selected=(a->selected+1)%4;reset_decoder(a,false);
             }
         }
-        if(ms-last>=200){last=ms;view_port_update(vp);}
+        if(ms-last>=200){last=ms;nlp_page_event(&a->pages,ms,NlpPageTick);view_port_update(vp);}
         furi_delay_ms(1);
     }
     capture_stop(a);

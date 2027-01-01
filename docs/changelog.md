@@ -1,3 +1,6 @@
+v1.7:
+Automatic rotation of the four existing screens every 8 seconds while receiving. Short Down advances immediately; long Down holds or resumes rotation. Capture and SD logging are not reset by page changes.
+
 v1.6:
 Explicit source selection for reproducible uFBT builds, clearer menu icon, four diagnostic views, automatic startup at 48 kbit/s, queued controls, application-scoped backlight and checked SD synchronization. Decoder and capture-continuity counters remain visible across rate scans, and SD queue drops are distinguished from abandoned rows.
 
