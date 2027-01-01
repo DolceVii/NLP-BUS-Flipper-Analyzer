@@ -33,7 +33,7 @@ Connect only to a compatible 3.3 V digital bus that you own or are authorized to
 
 Press OK to start passive reception. Use Left or Right to choose a manual receive rate, Up to toggle automatic detection, and Down to cycle through the RTC, received frames, pulses and diagnostics screens. Press OK again to reset receive and capture counters; Back saves the log and exits.
 
-The frame and byte counters describe the current receive-rate interval. Capture error counters remain cumulative across automatic scans until an explicit reset. The SD counters describe the entire open log session. SD drop combines records rejected by the queue and records abandoned after a storage failure; SD errors counts failed storage operations. A completed write is not a guarantee of persistence if synchronization fails. The application stops adding rows to a log after an incomplete write or failed periodic synchronization.
+The frame and byte counters describe the current receive-rate interval. Stop counts rejected stop-bit samples at the selected receive rate, cumulatively across rate changes until an explicit reset. Automatic scanning and reacquisition can increase this count even when traffic is valid at another rate. It does not measure confirmed bus framing failures or application delivery losses. DMA, parity and stall counters describe capture continuity. The SD counters describe the entire open log session. SD drop combines records rejected by the queue and records abandoned after a storage failure; SD errors counts failed storage operations. A completed write is not a guarantee of persistence if synchronization fails. The application stops adding rows to a log after an incomplete write or failed periodic synchronization.
 
 ## Build and installation
 
