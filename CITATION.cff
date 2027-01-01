@@ -5,6 +5,6 @@ title: "NLP-BUS Analyzer for Flipper Zero"
 authors:
   - family-names: Kourtidis
     given-names: Georgios
-version: "1.5"
+version: "1.6"
 license: MIT
 repository-code: "https://github.com/DolceVii/NLP-BUS-Flipper-Analyzer"

@@ -1,3 +1,6 @@
+v1.6:
+Explicit source selection for reproducible uFBT builds, clearer menu icon, four diagnostic views, automatic startup at 48 kbit/s, queued controls, application-scoped backlight and checked SD synchronization. Physical capture error counters remain visible across rate scans, and SD queue drops are distinguished from abandoned rows.
+
 v1.5:
 Hardware input capture using TIM17 and circular DMA; passive monitoring, CRC frame logging, RTC view and digital pulse view. Verified on the NLP-BUS prototype at 12 and 48 kbit/s.
 

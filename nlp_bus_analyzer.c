@@ -7,6 +7,8 @@
 #include <gui/gui.h>
 #include <expansion/expansion.h>
 #include <storage/storage.h>
+#include <notification/notification.h>
+#include <notification/notification_messages.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,12 +36,13 @@ typedef struct {
     uint32_t capture_poll_at;
     uint8_t capture_level;
     bool capture_on,capture_failed,parity_pending;
-    volatile bool exit,reset,change,toggle_auto; volatile uint8_t page; bool armed,automatic,locked;
+    bool exit,reset,change; volatile bool saving,stats_failed; volatile uint8_t page; bool armed,automatic,locked;
+    FuriMessageQueue* input_queue;
     uint32_t bytes,valid,bad,stop_error,ids;
     uint32_t bit,rate,last_rx,at,frame_time,min_edge;
     uint8_t selected,active,index,byte,level,used,need,lastop;
     uint8_t frame[MAX_FRAME],uids[16][11];
-    FuriMessageQueue* log_queue; FuriThread* writer; char log_path[120]; volatile uint32_t logged,log_drop,log_error; uint32_t scan_at,last_good,scan_edges;
+    FuriMessageQueue* log_queue; FuriThread* writer; char log_path[120]; volatile uint32_t logged,log_drop,log_abandon,log_error; uint32_t scan_at,last_good,scan_edges;
     RtcData rtc; FuriMutex* rtc_lock;
     uint8_t pending_source[11],accepted_source[11];
     uint16_t pending_seq; uint32_t pending_at;
@@ -176,7 +179,7 @@ static void draw_rtc(Canvas* c,App* a){
         canvas_set_font(c,FontSecondary);canvas_draw_str_aligned(c,64,44,AlignCenter,AlignBottom,a->capture_failed?"Capture unavailable":(a->armed?"Waiting for RTC":"Press OK to start"));
         canvas_draw_str_aligned(c,64,54,AlignCenter,AlignBottom,"RTC TEMP: --.-- C");
     }
-    canvas_draw_line(c,0,56,127,56);canvas_set_font(c,FontSecondary);
+    canvas_draw_line(c,0,55,127,55);canvas_set_font(c,FontSecondary);
     snprintf(b,sizeof(b),"RX %luk  ID:%lu   DOWN",(unsigned long)(a->rate/1000u),(unsigned long)a->ids);
     canvas_draw_str(c,2,63,b);
 }
@@ -253,7 +256,7 @@ static void draw_wave(Canvas* c,App* a){
     canvas_set_font(c,FontSecondary);
     if(!w.n){
         canvas_draw_str_aligned(c,64,33,AlignCenter,AlignBottom,a->capture_failed?"Capture unavailable":(a->armed?"Waiting for edges":"Press OK to start"));
-        canvas_draw_str(c,2,63,"DOWN: RTC   RX ONLY");return;
+        canvas_draw_str(c,2,63,"DOWN: ERR   RX ONLY");return;
     }
     const int x0=12,x1=126,yh=24,yl=43;
     canvas_draw_str(c,1,yh+3,"1");canvas_draw_str(c,1,yl+3,"0");
@@ -275,8 +278,8 @@ static void draw_wave(Canvas* c,App* a){
     char b[40];uint32_t us=(w.span+32u)/64u;
     snprintf(b,sizeof(b),"%luk  %luus  %u edges",(unsigned long)(w.rate/1000u),(unsigned long)us,w.n);
     canvas_draw_str(c,2,54,b);
-    canvas_draw_line(c,0,56,127,56);
-    canvas_draw_str(c,2,63,furi_get_tick()-w.stamp<1000u?"LIVE   DOWN: RTC":"HOLD   DOWN: RTC");
+    canvas_draw_line(c,0,55,127,55);
+    canvas_draw_str(c,2,63,furi_get_tick()-w.stamp<1000u?"LIVE   DOWN: ERR":"HOLD   DOWN: ERR");
 }
 static void consume(App* a,Edge e){
     wave_edge(a,e);
@@ -321,34 +324,52 @@ static void capture_poll(App* a){
     }else a->parity_pending=false;
     advance(a,before-64u);wave_finish(a,before-64u);
 }
+static void draw_diagnostics(Canvas* c,App* a){
+    char b[64];
+    canvas_clear(c);canvas_set_font(c,FontPrimary);canvas_draw_str(c,1,10,"NLP-BUS / ERRORS");
+    canvas_draw_line(c,0,13,127,13);canvas_set_font(c,FontSecondary);
+    snprintf(b,sizeof(b),"Stop:%lu DMA:%lu",(unsigned long)a->stop_error,(unsigned long)a->dma_errors);canvas_draw_str(c,2,24,b);
+    snprintf(b,sizeof(b),"Parity:%lu Stall:%lu",(unsigned long)a->parity_errors,(unsigned long)a->stall_errors);canvas_draw_str(c,2,34,b);
+    snprintf(b,sizeof(b),"SD drop:%lu",(unsigned long)(a->log_drop+a->log_abandon));canvas_draw_str(c,2,44,b);
+    snprintf(b,sizeof(b),"SD errors:%lu",(unsigned long)a->log_error);canvas_draw_str(c,2,54,b);
+    canvas_draw_str(c,2,63,"DOWN next OK reset RX");
+}
 static void draw(Canvas* c,void* ctx){
     App* a=ctx;char b[64];
+    if(a->saving){canvas_clear(c);canvas_set_font(c,FontPrimary);canvas_draw_str_aligned(c,64,32,AlignCenter,AlignCenter,a->stats_failed?"Stats save failed":"Saving log...");return;}
     if(a->page==0){draw_rtc(c,a);return;}
     if(a->page==2){draw_wave(c,a);return;}
+    if(a->page==3){draw_diagnostics(c,a);return;}
     canvas_clear(c);canvas_set_font(c,FontPrimary);canvas_draw_str(c,1,10,"NLP-BUS  /  RX ONLY");
     canvas_draw_line(c,0,13,127,13);canvas_set_font(c,FontSecondary);
     snprintf(b,sizeof(b),"%lu %s | IDs:%lu",(unsigned long)a->rate,a->automatic?(a->locked?"AUTO":"SCAN"):"MAN",(unsigned long)a->ids);canvas_draw_str(c,2,24,b);
     snprintf(b,sizeof(b),"CRC OK:%lu  ERR:%lu",(unsigned long)a->valid,(unsigned long)a->bad);canvas_draw_str(c,2,34,b);
     snprintf(b,sizeof(b),"Bytes:%lu  OP:%02X",(unsigned long)a->bytes,a->lastop);canvas_draw_str(c,2,44,b);
     snprintf(b,sizeof(b),"Drop:%lu  Log:%lu",(unsigned long)a->dropped,(unsigned long)a->logged);canvas_draw_str(c,2,54,b);
-    canvas_draw_str(c,2,63,a->capture_failed?"Capture unavailable":(a->armed ? "L/R rate UP auto DOWN pulse" : "OK start (passive)   BACK"));
+    canvas_draw_str(c,2,63,a->capture_failed?"Capture unavailable":(a->armed ? "L/R rate UP auto DOWN" : "OK start (passive)   BACK"));
 }
 static void input(InputEvent* e,void* ctx){
     App* a=ctx;if(e->type!=InputTypeShort)return;
-    if(e->key==InputKeyBack)a->exit=true;
-    if(e->key==InputKeyDown){a->page=(a->page+1u)%3u;}
-    if(e->key==InputKeyOk){a->reset=true;}
-    if(e->key==InputKeyUp){a->toggle_auto=true;}
-    if(e->key==InputKeyLeft||e->key==InputKeyRight){
-        a->selected=(a->selected+(e->key==InputKeyRight?1:3))%4;a->automatic=false;a->change=true;
+    furi_message_queue_put(a->input_queue,&e->key,0);
+}
+static void process_input(App* a){
+    InputKey key;
+    while(furi_message_queue_get(a->input_queue,&key,0)==FuriStatusOk){
+        if(key==InputKeyBack)a->exit=true;
+        if(key==InputKeyDown)a->page=(a->page+1u)%4u;
+        if(key==InputKeyOk)a->reset=true;
+        if(key==InputKeyUp){a->automatic=!a->automatic;a->locked=false;a->change=true;}
+        if(key==InputKeyLeft||key==InputKeyRight){
+            a->selected=(a->selected+(key==InputKeyRight?1:3))%4;a->automatic=false;a->change=true;
+        }
     }
 }
-static void reset_decoder(App* a){
+static void reset_decoder(App* a,bool reset_stats){
     // Retain already-accumulated edge parity; only reset decoding state.
     if(a->capture_on)capture_poll(a);
-    a->edges=a->dropped=a->dma_errors=a->parity_errors=a->stall_errors=0;
+    if(reset_stats)a->edges=a->dropped=a->dma_errors=a->parity_errors=a->stall_errors=a->stop_error=0;
     wave_invalidate(a);
-    a->bytes=a->valid=a->bad=a->stop_error=a->ids=0;a->scan_at=a->last_good=furi_get_tick();a->scan_edges=0;
+    a->bytes=a->valid=a->bad=a->ids=0;a->scan_at=a->last_good=furi_get_tick();a->scan_edges=a->edges;
     a->lastop=a->active=a->used=0;a->pending=false;
     a->bit=ticks[a->selected];a->rate=rates[a->selected];
     a->level=a->capture_level;
@@ -366,47 +387,57 @@ static int32_t logger(void* ctx){
     App* a=ctx;Storage* st=furi_record_open(RECORD_STORAGE);File* f=storage_file_alloc(st);
     bool open=storage_file_open(f,a->log_path,FSAM_WRITE,FSOM_CREATE_NEW);
     const char* hdr="device_tick_ms,rate_bps,length,frame_hex\n";
-    if(open){if(storage_file_write(f,hdr,strlen(hdr))!=strlen(hdr))a->log_error++;}
+    bool writable=open;
+    if(open){if(storage_file_write(f,hdr,strlen(hdr))!=strlen(hdr)){a->log_error++;writable=false;}}
     else a->log_error++;
     Record r;char line[2*MAX_FRAME+60];
     while(furi_message_queue_get(a->log_queue,&r,FuriWaitForever)==FuriStatusOk){
         if(!r.n)break;
-        if(!open){a->log_error++;continue;}
+        if(!writable){a->log_abandon++;continue;}
         int n=snprintf(line,sizeof(line),"%lu,%lu,%u,",(unsigned long)r.ms,(unsigned long)r.rate,r.n);
         for(uint8_t j=0;j<r.n;j++)n+=snprintf(line+n,sizeof(line)-n,"%02X",r.b[j]);
         line[n++]='\n';
-        if(storage_file_write(f,line,n)==(size_t)n)a->logged++;else a->log_error++;
-        if((a->logged&63u)==0u)storage_file_sync(f);
+        if(storage_file_write(f,line,n)==(size_t)n){
+            a->logged++;
+            if((a->logged&63u)==0u && !storage_file_sync(f)){a->log_error++;writable=false;}
+        }else{a->log_error++;a->log_abandon++;writable=false;}
     }
-    if(open){storage_file_sync(f);storage_file_close(f);}
+    if(open){if(!storage_file_sync(f))a->log_error++;if(!storage_file_close(f))a->log_error++;}
     storage_file_free(f);furi_record_close(RECORD_STORAGE);return 0;
 }
-static void save(App* a){
+static bool save(App* a){
+    bool ok=false;
     Storage* st=furi_record_open(RECORD_STORAGE);
     File* f=storage_file_alloc(st);char b[220];
     if(storage_file_open(f,"/ext/apps_data/nlp_bus_analyzer/stats.txt",FSAM_WRITE,FSOM_CREATE_ALWAYS)){
+        ok=true;
         int n=snprintf(b,sizeof(b),"rate=%lu edges=%lu bytes=%lu valid=%lu crc_error=%lu\n",(unsigned long)a->rate,(unsigned long)a->edges,(unsigned long)a->bytes,(unsigned long)a->valid,(unsigned long)a->bad);
-        storage_file_write(f,b,n);
-        n=snprintf(b,sizeof(b),"stop_error=%lu dropped=%lu ids=%lu logged=%lu log_drop=%lu log_error=%lu\n",(unsigned long)a->stop_error,(unsigned long)a->dropped,(unsigned long)a->ids,(unsigned long)a->logged,(unsigned long)a->log_drop,(unsigned long)a->log_error);storage_file_write(f,b,n);
-        RtcData r=rtc_snapshot(a);n=snprintf(b,sizeof(b),"rtc_pairs=%lu rtc_rejected=%lu rtc_sec2000=%lu rtc_ms=%u rtc_temp_q4=%d rtc_temp_valid=%u rtc_age_ms=%lu\n",(unsigned long)r.pairs,(unsigned long)r.rejected,(unsigned long)r.sec,r.ms,r.temp_q,r.temp_valid,(unsigned long)(furi_get_tick()-r.accepted));storage_file_write(f,b,n);
-        n=snprintf(b,sizeof(b),"wave_count=%lu wave_overflow=%lu wave_bad=%lu wave_edges=%u wave_span_ticks=%lu page=%u\n",(unsigned long)a->wave_count,(unsigned long)a->wave_overflow,(unsigned long)a->wave_bad,a->wave_view.n,(unsigned long)a->wave_view.span,a->page);storage_file_write(f,b,n);
-        n=snprintf(b,sizeof(b),"capture=TIM17_DMA dma_errors=%lu parity_errors=%lu stall_errors=%lu\n",(unsigned long)a->dma_errors,(unsigned long)a->parity_errors,(unsigned long)a->stall_errors);storage_file_write(f,b,n);
-        n=snprintf(b,sizeof(b),"log=%s\n",a->log_path);storage_file_write(f,b,n);storage_file_close(f);
+        if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
+        n=snprintf(b,sizeof(b),"stop_error=%lu dropped=%lu ids=%lu logged=%lu log_drop=%lu log_abandon=%lu log_error=%lu\n",(unsigned long)a->stop_error,(unsigned long)a->dropped,(unsigned long)a->ids,(unsigned long)a->logged,(unsigned long)a->log_drop,(unsigned long)a->log_abandon,(unsigned long)a->log_error);if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
+        RtcData r=rtc_snapshot(a);n=snprintf(b,sizeof(b),"rtc_pairs=%lu rtc_rejected=%lu rtc_sec2000=%lu rtc_ms=%u rtc_temp_q4=%d rtc_temp_valid=%u rtc_age_ms=%lu\n",(unsigned long)r.pairs,(unsigned long)r.rejected,(unsigned long)r.sec,r.ms,r.temp_q,r.temp_valid,(unsigned long)(furi_get_tick()-r.accepted));if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
+        n=snprintf(b,sizeof(b),"wave_count=%lu wave_overflow=%lu wave_bad=%lu wave_edges=%u wave_span_ticks=%lu page=%u\n",(unsigned long)a->wave_count,(unsigned long)a->wave_overflow,(unsigned long)a->wave_bad,a->wave_view.n,(unsigned long)a->wave_view.span,a->page);if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
+        n=snprintf(b,sizeof(b),"capture=TIM17_DMA dma_errors=%lu parity_errors=%lu stall_errors=%lu\n",(unsigned long)a->dma_errors,(unsigned long)a->parity_errors,(unsigned long)a->stall_errors);if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
+        n=snprintf(b,sizeof(b),"log=%s\n",a->log_path);if(n<0 || (size_t)n>=sizeof(b) || storage_file_write(f,b,n)!=(size_t)n)ok=false;
+        if(!storage_file_sync(f))ok=false;
+        if(!storage_file_close(f))ok=false;
     }
-    storage_file_free(f);furi_record_close(RECORD_STORAGE);
+    storage_file_free(f);furi_record_close(RECORD_STORAGE);return ok;
 }
 int32_t nlp_bus_analyzer_app(void* arg){
     UNUSED(arg); App* a=calloc(1,sizeof(App)); if(!a)return -1;
-    a->selected=3;a->automatic=true;a->rate=rates[3];a->bit=ticks[3];a->rtc_lock=furi_mutex_alloc(FuriMutexTypeNormal);
-    stage("v1.5 hardware capture entry");
+    a->selected=0;a->automatic=true;a->rate=rates[0];a->bit=ticks[0];a->rtc_lock=furi_mutex_alloc(FuriMutexTypeNormal);
+    stage("v1.6 hardware capture entry");
     Expansion* expansion=furi_record_open(RECORD_EXPANSION);
     expansion_disable(expansion);
     stage("expansion disabled");
     furi_hal_power_insomnia_enter();
+    NotificationApp* notification=furi_record_open(RECORD_NOTIFICATION);
+    notification_message_block(notification,&sequence_display_backlight_enforce_on);
     stage("insomnia");
     furi_hal_gpio_init(&gpio_ext_pa7,GpioModeInput,GpioPullNo,GpioSpeedLow);
     a->level=furi_hal_gpio_read(&gpio_ext_pa7);
     stage("input initialized");
+    a->input_queue=furi_message_queue_alloc(16,sizeof(InputKey));
     Gui* g=furi_record_open(RECORD_GUI);ViewPort* vp=view_port_alloc();
     view_port_draw_callback_set(vp,draw,a);view_port_input_callback_set(vp,input,a);
     gui_add_view_port(g,vp,GuiLayerFullscreen);
@@ -419,37 +450,38 @@ int32_t nlp_bus_analyzer_app(void* arg){
     furi_thread_start(a->writer);
     uint32_t last=0;
     while(!a->exit){
+        process_input(a);if(a->exit)break;
         if(!a->armed){
             if(a->reset){
-                a->reset=false;stage("arming hardware capture");
+                a->reset=false;a->change=false;a->locked=false;reset_decoder(a,true);stage("arming hardware capture");
                 a->capture_failed=!capture_start(a);
                 a->armed=!a->capture_failed;
-                a->scan_at=a->last_good=furi_get_tick();
-                stage(a->armed?"TIM17 DMA capture active":"capture unavailable");
+                a->scan_at=a->last_good=furi_get_tick();a->scan_edges=a->edges;
+                if(!a->armed)stage("capture unavailable");
             }
             if(!a->armed){
                 a->rate=rates[a->selected];a->bit=ticks[a->selected];
                 view_port_update(vp);furi_delay_ms(100);continue;
             }
         }
-        if(a->toggle_auto){a->toggle_auto=false;a->automatic=true;a->locked=false;a->change=true;}
-        if(a->change||a->reset){a->change=a->reset=false;a->locked=false;reset_decoder(a);}
+        if(a->change||a->reset){bool reset_stats=a->reset;a->change=a->reset=false;a->locked=false;reset_decoder(a,reset_stats);}
         if(a->capture_on)capture_poll(a);
         uint32_t ms=furi_get_tick();
         if(a->automatic){
             if(a->valid>=2)a->locked=true;
-            if((!a->locked && ms-a->scan_at>=2500u && ms-a->last_good>=2500u && a->edges>10 && a->valid<2) || (a->locked && ms-a->last_good>=5000u && a->edges-a->scan_edges>100u)){
+            if((!a->locked && ms-a->scan_at>=2500u && ms-a->last_good>=2500u && a->edges-a->scan_edges>10 && a->valid<2) || (a->locked && ms-a->last_good>=5000u && a->edges-a->scan_edges>100u)){
                 a->locked=false;
-                a->selected=(a->selected+1)%4;reset_decoder(a);
+                a->selected=(a->selected+1)%4;reset_decoder(a,false);
             }
         }
         if(ms-last>=200){last=ms;view_port_update(vp);}
         furi_delay_ms(1);
     }
     capture_stop(a);
+    a->saving=true;view_port_update(vp);
     furi_hal_gpio_init(&gpio_ext_pa7,GpioModeAnalog,GpioPullNo,GpioSpeedLow);
     furi_hal_power_insomnia_exit(); expansion_enable(expansion);furi_record_close(RECORD_EXPANSION);
-    Record end={0};furi_message_queue_put(a->log_queue,&end,FuriWaitForever);furi_thread_join(a->writer);furi_thread_free(a->writer);furi_message_queue_free(a->log_queue);save(a);gui_remove_view_port(g,vp);view_port_free(vp);furi_record_close(RECORD_GUI);furi_mutex_free(a->rtc_lock);free(a);return 0;
+    Record end={0};furi_message_queue_put(a->log_queue,&end,FuriWaitForever);furi_thread_join(a->writer);furi_thread_free(a->writer);furi_message_queue_free(a->log_queue);if(!save(a)){a->stats_failed=true;view_port_update(vp);furi_delay_ms(1200);}notification_message_block(notification,&sequence_display_backlight_enforce_auto);furi_record_close(RECORD_NOTIFICATION);gui_remove_view_port(g,vp);view_port_free(vp);furi_record_close(RECORD_GUI);furi_message_queue_free(a->input_queue);furi_mutex_free(a->rtc_lock);free(a);return 0;
 }
 
 

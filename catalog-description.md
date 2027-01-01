@@ -6,9 +6,9 @@ Passive digital monitor for the open-source NLP-BUS microcontroller project. Obs
 
 - Connect the authorized 3.3 V NLP-BUS data line to pin 2 (PA7), and connect GND to GND.
 - Do not connect any power pin. The app does not transmit on the bus.
-- Optional SD logging stores captured frames locally. Use only a bus you own or are authorized to observe.
+- SD logging stores validated frames locally during reception. Use only a bus you own or are authorized to observe.
 
-Choose automatic rate detection or 12, 24, 36 and 48 kbit/s. Capture has been validated at 12 and 48 kbit/s on the NLP-BUS prototype. The other rates are options, not independently validated. This is a digital trace, not an analog oscilloscope.
+Choose automatic rate detection or 12, 24, 36 and 48 kbit/s. Automatic mode begins at 48 kbit/s. The four views show network RTC, received frames, pulses and diagnostics. The backlight stays on until the app exits. Capture has been validated at 12 and 48 kbit/s on the NLP-BUS prototype. The other rates are options, not independently validated. This is a digital trace, not an analog oscilloscope.
 
 [Project source and technical report](https://github.com/DolceVii/From-Prompt-to-Silicon)
 
