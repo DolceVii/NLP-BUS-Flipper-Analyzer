@@ -64,3 +64,7 @@ The original Analyzer source and its associated documentation retain the MIT lic
 - Flipper Devices, [FAP application format](https://developer.flipper.net/flipperzero/doxygen/apps_on_sd_card.html) and [uFBT build tool](https://github.com/flipperdevices/flipperzero-ufbt).
 - STMicroelectronics, [RM0434 STM32WB reference manual](https://www.st.com/resource/en/reference_manual/rm0434-stm32wb-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf) and [STM32WB HAL/LL drivers](https://github.com/STMicroelectronics/stm32wbxx-hal-driver).
 - Georgios Kourtidis, *NLP-BUS Analyzer*, version 1.7. [Citation metadata](CITATION.cff), [main project bibliography](https://github.com/DolceVii/From-Prompt-to-Silicon/blob/main/docs/BIBLIOGRAPHY_EN.md) and [experimental evidence](https://github.com/DolceVii/From-Prompt-to-Silicon/blob/main/docs/EVIDENCE_INDEX.md). Cite the exact Git revision when referring to measurements or code.
+
+## Separate D8 application transfer example
+
+The Analyzer 1.7 FAP was transferred over the prototype's D8 bus to a separately prepared receiver, with authenticated chunks and identical SHA-256 readback. The USB connection was used for receiver setup and verification, not the FAP payload. This is a separate application-transfer experiment, not a feature of this passive Analyzer. [Source, observations and actual screenshot](https://github.com/DolceVii/From-Prompt-to-Silicon/tree/47905a27605501b6f6be6f053a997bca524ffcc6/experiments/d8-flipper-fap).
