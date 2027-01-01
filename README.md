@@ -52,3 +52,11 @@ The application is prepared for the Flipper Apps Catalog; it has not yet been ac
 - [MIT License](LICENSE)
 
 Copyright (c) 2026 Georgios Kourtidis.
+
+## Sources and attribution
+
+The original Analyzer source and its associated documentation retain the MIT license. The separate device firmware and uFBT use the [Flipper Devices GPL-3.0 license](https://github.com/flipperdevices/flipperzero-firmware/blob/1.5.1/LICENSE). STM32WB HAL/LL headers use the [BSD-3-Clause license](licenses/STM32WB-LICENSE.txt). Those terms remain applicable to third-party portions of the compiled application. Screenshots identify the real experimental setup, with no additional media license granted here.
+
+- Flipper Devices, [FAP application format](https://developer.flipper.net/flipperzero/doxygen/apps_on_sd_card.html) and [uFBT build tool](https://github.com/flipperdevices/flipperzero-ufbt).
+- STMicroelectronics, [RM0434 STM32WB reference manual](https://www.st.com/resource/en/reference_manual/rm0434-stm32wb-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf) and [STM32WB HAL/LL drivers](https://github.com/STMicroelectronics/stm32wbxx-hal-driver).
+- Georgios Kourtidis, *NLP-BUS Analyzer*, version 1.5. [Citation metadata](CITATION.cff), [main project bibliography](https://github.com/DolceVii/From-Prompt-to-Silicon/blob/main/docs/BIBLIOGRAPHY_EN.md) and [experimental evidence](https://github.com/DolceVii/From-Prompt-to-Silicon/blob/main/docs/EVIDENCE_INDEX.md). Cite the exact Git revision when referring to measurements or code.
